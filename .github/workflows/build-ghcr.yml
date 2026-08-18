@@ -38,10 +38,9 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
-            type=raw,value=latest
-            type=raw,value=4.16.2-jrc-lab3.1
-            type=raw,value=lab3
+            type=raw,value=4.16.2-jrc-ajustes-interface-20260818
             type=sha,prefix=sha-
+            
 
       - name: Construir e publicar imagem
         uses: docker/build-push-action@v6
