@@ -9,7 +9,7 @@ import CurrentContactCard from './CurrentContactCard.vue';
 import { useSipWebphone } from './useSipWebphone';
 
 const RINGTONE_URL = '/audio/dashboard/ringtone.mp3';
-const CONTACT_RESULTS_LIMIT = 5;
+const CONTACT_PAGE_SIZE = 15;
 const CONTACT_SEARCH_DEBOUNCE = 300;
 
 const TEXT = Object.freeze({
@@ -33,6 +33,7 @@ const TEXT = Object.freeze({
   confirmTransfer: 'Enviar transf.',
   conference: 'Conferencia',
   incoming: 'Chamada recebida',
+  codec: 'Codec: Opus',
   quality: 'Qualidade: Excelente',
   network: 'Rede: Estavel',
   turnOnExtension: 'Ligar Ramal',
@@ -83,6 +84,9 @@ const contactLoading = ref(false);
 const contactSearchQuery = ref('');
 const contactSearchResults = ref([]);
 const contactSearching = ref(false);
+const contactLoadingMore = ref(false);
+const contactSearchPage = ref(1);
+const contactHasMore = ref(false);
 const ringtone = new Audio(RINGTONE_URL);
 let contactLookupVersion = 0;
 let contactSearchVersion = 0;
@@ -117,6 +121,9 @@ const keypadLetters = {
 };
 
 const agentExtension = computed(() => credential.value?.extension || '--');
+const extensionTitle = computed(
+  () => `${TEXT.extension}: ${agentExtension.value}`
+);
 const canTransfer = computed(() => established.value);
 const callTargetName = computed(() => {
   if (incoming.value) return TEXT.incoming;
@@ -141,15 +148,17 @@ const extensionToggleLabel = computed(() =>
   extensionEnabled.value ? TEXT.turnOffExtension : TEXT.turnOnExtension
 );
 
-const normalizeDialNumber = value => String(value || '').replace(/[^\d+]/g, '');
-
 const contactPhoneNumber = contact =>
   contact?.phone_number || contact?.phoneNumber || '';
 
-const limitContactResults = contacts =>
-  (contacts || [])
-    .filter(contact => contactPhoneNumber(contact))
-    .slice(0, CONTACT_RESULTS_LIMIT);
+const contactsWithPhone = contacts =>
+  (contacts || []).filter(contact => contactPhoneNumber(contact));
+
+const mergeContactResults = (current, incomingContacts) => {
+  const contacts = new Map(current.map(contact => [contact.id, contact]));
+  incomingContacts.forEach(contact => contacts.set(contact.id, contact));
+  return [...contacts.values()];
+};
 
 const stopRingtone = () => {
   ringtone.pause();
@@ -224,23 +233,55 @@ const selectContact = contact => {
   contactLookupVersion += 1;
   const version = contactLookupVersion;
   currentContactNumber.value = phone;
-  destination.value = normalizeDialNumber(phone);
+  destination.value = phone;
   setCurrentContact(contact, version);
 };
 
-const loadRecentContacts = async () => {
+const dialContact = contact => {
+  selectContact(contact);
+  call();
+};
+
+const loadContacts = async ({ query = '', page = 1, append = false } = {}) => {
   contactSearchVersion += 1;
   const version = contactSearchVersion;
-  contactSearching.value = true;
+  if (append) contactLoadingMore.value = true;
+  else contactSearching.value = true;
   try {
-    const { data } = await ContactAPI.get(1, '-last_activity_at');
+    const { data } = query
+      ? await ContactAPI.search(query, page, 'name')
+      : await ContactAPI.get(page, '-last_activity_at');
     if (version !== contactSearchVersion) return;
-    contactSearchResults.value = limitContactResults(data.payload);
+    const results = contactsWithPhone(data.payload);
+    contactSearchResults.value = append
+      ? mergeContactResults(contactSearchResults.value, results)
+      : results;
+    contactSearchPage.value = page;
+    contactHasMore.value =
+      data.meta?.has_more ??
+      page * CONTACT_PAGE_SIZE < Number(data.meta?.count || 0);
   } catch {
-    if (version === contactSearchVersion) contactSearchResults.value = [];
+    if (version === contactSearchVersion && !append) {
+      contactSearchResults.value = [];
+      contactHasMore.value = false;
+    }
   } finally {
-    if (version === contactSearchVersion) contactSearching.value = false;
+    if (version === contactSearchVersion) {
+      contactSearching.value = false;
+      contactLoadingMore.value = false;
+    }
   }
+};
+
+const loadRecentContacts = () => loadContacts();
+
+const loadMoreContacts = () => {
+  const searchTerm = String(contactSearchQuery.value || '').trim();
+  return loadContacts({
+    query: searchTerm.length >= 2 ? searchTerm : '',
+    page: contactSearchPage.value + 1,
+    append: true,
+  });
 };
 
 const searchContacts = debounce(
@@ -250,19 +291,7 @@ const searchContacts = debounce(
       await loadRecentContacts();
       return;
     }
-
-    contactSearchVersion += 1;
-    const version = contactSearchVersion;
-    contactSearching.value = true;
-    try {
-      const { data } = await ContactAPI.search(searchTerm, 1, 'name');
-      if (version !== contactSearchVersion) return;
-      contactSearchResults.value = limitContactResults(data.payload);
-    } catch {
-      if (version === contactSearchVersion) contactSearchResults.value = [];
-    } finally {
-      if (version === contactSearchVersion) contactSearching.value = false;
-    }
+    await loadContacts({ query: searchTerm });
   },
   CONTACT_SEARCH_DEBOUNCE,
   false
@@ -393,9 +422,13 @@ onMounted(loadRecentContacts);
         :search-query="contactSearchQuery"
         :search-results="contactSearchResults"
         :searching="contactSearching"
+        :loading-more="contactLoadingMore"
+        :has-more="contactHasMore"
         class="xl:h-full xl:min-h-0"
         @update:search-query="contactSearchQuery = $event"
         @select-contact="selectContact"
+        @dial-contact="dialContact"
+        @load-more="loadMoreContacts"
       />
 
       <div class="mx-auto w-full max-w-[420px] xl:h-full xl:min-h-0">
@@ -404,7 +437,7 @@ onMounted(loadRecentContacts);
             <div>
               <span class="jrc-status-pill">{{ TEXT.activeExtension }}</span>
               <h1 class="jrc-extension-title text-xl font-semibold text-white">
-                {{ TEXT.extension }}: {{ agentExtension }}
+                {{ extensionTitle }}
               </h1>
               <p class="mt-1 flex items-center gap-1.5 text-sm text-white">
                 <span
@@ -556,12 +589,14 @@ onMounted(loadRecentContacts);
                 v-for="tone in keypadTones"
                 :key="tone"
                 type="button"
-                class="jrc-key-button"
+                class="jrc-key-button border-white/20 bg-white/10 text-white shadow-sm"
                 :disabled="!configured || (hasCall && !established)"
                 @click="pressKey(tone)"
               >
-                <span>{{ tone }}</span>
-                <small>{{ keypadLetters[tone] || '' }}</small>
+                <span class="text-white drop-shadow-sm">{{ tone }}</span>
+                <small class="text-white/85">{{
+                  keypadLetters[tone] || ''
+                }}</small>
               </button>
             </div>
 
@@ -592,15 +627,17 @@ onMounted(loadRecentContacts);
             >
               <span class="flex items-center gap-1">
                 <span class="i-lucide-bar-chart-3 text-emerald-400" />
-                Codec: Opus
+                {{ TEXT.codec }}
               </span>
-              <span>|</span>
-              <span class="flex items-center gap-1">
+              <span
+                class="flex items-center gap-1 border-l border-white/20 pl-4"
+              >
                 <span class="size-2 rounded-full bg-emerald-400" />
                 {{ TEXT.quality }}
               </span>
-              <span>|</span>
-              <span class="flex items-center gap-1">
+              <span
+                class="flex items-center gap-1 border-l border-white/20 pl-4"
+              >
                 <span class="i-lucide-wifi text-emerald-400" />
                 {{ TEXT.network }}
               </span>

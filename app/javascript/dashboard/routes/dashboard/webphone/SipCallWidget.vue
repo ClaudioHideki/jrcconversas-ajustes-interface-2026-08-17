@@ -30,7 +30,7 @@ const {
 const remoteAudio = ref(null);
 const ringtone = new Audio(RINGTONE_URL);
 const visible = computed(
-  () => (incoming.value || established.value) && route.name !== 'ramal_index'
+  () => incoming.value || (established.value && route.name !== 'ramal_index')
 );
 
 ringtone.loop = true;
@@ -52,7 +52,7 @@ watch(
 );
 
 watch(
-  () => visible.value && incoming.value,
+  () => visible.value && incoming.value && route.name !== 'ramal_index',
   shouldRing => {
     if (shouldRing) {
       ringtone.play().catch(() => {});

@@ -54,6 +54,11 @@ class Api::V1::Accounts::CallHistoryController < Api::V1::Accounts::BaseControll
     offset = (page - 1) * per_page
     {
       count: calls.size,
+      summary: {
+        total: calls.size,
+        answered: calls.count { |call| call[:status] == 'answered' },
+        unanswered: calls.count { |call| call[:status] == 'unanswered' }
+      },
       calls: calls.slice(offset, per_page) || [],
       page: page,
       per_page: per_page,

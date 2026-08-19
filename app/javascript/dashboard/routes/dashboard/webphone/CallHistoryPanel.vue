@@ -27,6 +27,10 @@ const TEXT = Object.freeze({
   consultDescription:
     'O historico permanece no PABX e so e buscado ao abrir esta consulta.',
   empty: 'Nenhuma chamada encontrada no periodo.',
+  totalCalls: 'Total de chamadas',
+  summaryAnswered: 'Atendidas',
+  summaryUnanswered: 'Não atendidas',
+  analysisSummary: 'Resumo',
 });
 
 const DIRECTION_OPTIONS = [
@@ -49,6 +53,7 @@ const loaded = ref(false);
 const errorMessage = ref('');
 const calls = ref([]);
 const total = ref(0);
+const summary = ref({ total: 0, answered: 0, unanswered: 0 });
 const extension = ref('');
 const fetchedAt = ref('');
 const period = ref(7);
@@ -100,6 +105,16 @@ const fetchHistory = async () => {
     });
     calls.value = data.calls;
     total.value = data.count;
+    summary.value =
+      data.summary ||
+      data.calls.reduce(
+        (result, call) => ({
+          total: result.total + 1,
+          answered: result.answered + Number(call.status === 'answered'),
+          unanswered: result.unanswered + Number(call.status === 'unanswered'),
+        }),
+        { total: 0, answered: 0, unanswered: 0 }
+      );
     extension.value = data.extension;
     fetchedAt.value = data.fetched_at;
     loaded.value = true;
@@ -108,6 +123,7 @@ const fetchHistory = async () => {
       error?.response?.data?.message ||
       'Não foi possível consultar o PABX. Tente novamente.';
     calls.value = [];
+    summary.value = { total: 0, answered: 0, unanswered: 0 };
     loaded.value = true;
   } finally {
     loading.value = false;
@@ -152,16 +168,28 @@ const statusLabel = value =>
     failed: 'Falha',
   })[value] || value;
 
+const statusClass = value =>
+  ({
+    answered: 'border-n-teal-7 bg-n-teal-3 text-n-teal-11',
+    unanswered: 'border-n-ruby-7 bg-n-ruby-3 text-n-ruby-11',
+    busy: 'border-n-amber-7 bg-n-amber-3 text-n-amber-11',
+    cancelled: 'border-n-slate-7 bg-n-slate-3 text-n-slate-11',
+    failed: 'border-n-ruby-7 bg-n-ruby-3 text-n-ruby-11',
+  })[value] || 'border-n-weak bg-n-alpha-2 text-n-slate-11';
+
+const directionClass = value =>
+  ({
+    outbound: 'bg-n-blue-3 text-n-blue-11',
+    inbound: 'bg-n-teal-3 text-n-teal-11',
+    local: 'bg-n-violet-3 text-n-violet-11',
+  })[value] || 'bg-n-alpha-3 text-n-slate-11';
+
 const relatedName = call => {
   if (call.direction === 'outbound') return call.callee?.name;
   return call.caller?.name;
 };
 
-const callTitle = call => {
-  const number = call.external_number || 'Numero nao informado';
-  const name = relatedName(call);
-  return name ? `${number} — ${name}` : number;
-};
+const callNumber = call => call.external_number || 'Numero nao informado';
 
 const callTiming = call =>
   `${formatDate(call.started_at)} · Conversa ${formatDuration(
@@ -285,6 +313,30 @@ const analysisMetrics = analysis => [
       </button>
     </header>
 
+    <div v-if="loaded" class="mb-4 grid grid-cols-3 gap-2">
+      <div
+        class="rounded-xl border border-n-blue-7 bg-n-blue-3 p-3 text-n-blue-11"
+      >
+        <span class="i-lucide-phone size-5" />
+        <p class="mt-2 text-xl font-bold">{{ summary.total }}</p>
+        <p class="text-[11px] font-medium">{{ TEXT.totalCalls }}</p>
+      </div>
+      <div
+        class="rounded-xl border border-n-teal-7 bg-n-teal-3 p-3 text-n-teal-11"
+      >
+        <span class="i-lucide-circle-check size-5" />
+        <p class="mt-2 text-xl font-bold">{{ summary.answered }}</p>
+        <p class="text-[11px] font-medium">{{ TEXT.summaryAnswered }}</p>
+      </div>
+      <div
+        class="rounded-xl border border-n-ruby-7 bg-n-ruby-3 p-3 text-n-ruby-11"
+      >
+        <span class="i-lucide-phone-missed size-5" />
+        <p class="mt-2 text-xl font-bold">{{ summary.unanswered }}</p>
+        <p class="text-[11px] font-medium">{{ TEXT.summaryUnanswered }}</p>
+      </div>
+    </div>
+
     <div
       class="mb-4 space-y-3 rounded-2xl border border-n-weak bg-n-alpha-1 p-3"
     >
@@ -379,7 +431,8 @@ const analysisMetrics = analysis => [
       >
         <div class="flex items-start gap-3">
           <span
-            class="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl bg-n-alpha-3 text-n-slate-11"
+            class="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-xl"
+            :class="directionClass(call.direction)"
           >
             <span
               class="size-4"
@@ -393,11 +446,18 @@ const analysisMetrics = analysis => [
                   {{ directionMeta(call.direction).label }}
                 </p>
                 <p class="mt-0.5 truncate font-semibold text-n-slate-12">
-                  {{ callTitle(call) }}
+                  {{ relatedName(call) || callNumber(call) }}
+                </p>
+                <p
+                  v-if="relatedName(call)"
+                  class="mt-0.5 truncate text-xs text-n-slate-10"
+                >
+                  {{ callNumber(call) }}
                 </p>
               </div>
               <span
-                class="rounded-full border border-n-weak bg-n-alpha-2 px-2 py-1 text-[11px] font-semibold text-n-slate-11"
+                class="rounded-full border px-2 py-1 text-[11px] font-semibold"
+                :class="statusClass(call.status)"
               >
                 {{ statusLabel(call.status) }}
               </span>
@@ -458,7 +518,9 @@ const analysisMetrics = analysis => [
                 @click="toggleAnalysis(call)"
               >
                 <span class="i-lucide-clipboard-list size-3.5" />
-                {{ isAnalysisOpen(call) ? TEXT.hideAnalysis : TEXT.viewAnalysis }}
+                {{
+                  isAnalysisOpen(call) ? TEXT.hideAnalysis : TEXT.viewAnalysis
+                }}
               </button>
             </div>
             <p
@@ -480,13 +542,15 @@ const analysisMetrics = analysis => [
                   <p class="text-[10px] font-semibold uppercase text-n-slate-9">
                     {{ metric[0] }}
                   </p>
-                  <p class="mt-1 text-xs font-semibold capitalize text-n-slate-12">
+                  <p
+                    class="mt-1 text-xs font-semibold capitalize text-n-slate-12"
+                  >
                     {{ formatValue(metric[1]) }}
                   </p>
                 </div>
               </div>
               <p class="mt-3 text-xs font-semibold text-n-slate-12">
-                Resumo
+                {{ TEXT.analysisSummary }}
               </p>
               <p class="mt-1 text-xs leading-5 text-n-slate-10">
                 {{ formatValue(callAnalysis(call).resumo_conversa) }}

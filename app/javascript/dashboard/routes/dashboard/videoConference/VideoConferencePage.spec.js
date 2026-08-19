@@ -119,9 +119,7 @@ describe('VideoConferencePage', () => {
     ).toBe('password');
 
     await wrapper.find('[data-testid="copy-moderator-url"]').trigger('click');
-    await wrapper
-      .find('[data-testid="copy-spectator-url"]')
-      .trigger('click');
+    await wrapper.find('[data-testid="copy-spectator-url"]').trigger('click');
 
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
       'https://meet.example.com/moderator/room'

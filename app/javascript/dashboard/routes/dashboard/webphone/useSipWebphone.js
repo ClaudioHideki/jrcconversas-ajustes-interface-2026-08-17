@@ -1,6 +1,7 @@
 import { computed, ref, shallowRef } from 'vue';
 import SipCredentialsAPI from 'dashboard/api/sipCredentials';
 import { SipClient } from './SipClient';
+import { normalizeSipDialNumber } from './phoneNumber';
 
 const credential = ref(null);
 const loading = ref(true);
@@ -192,7 +193,7 @@ const turnOffExtension = async () => {
 
 const call = () => {
   callEvents.value = [];
-  return run(() => client.call(destination.value));
+  return run(() => client.call(normalizeSipDialNumber(destination.value)));
 };
 const answer = () => run(() => client.answer());
 const reject = () => run(() => client.reject());

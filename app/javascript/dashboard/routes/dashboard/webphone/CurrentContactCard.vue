@@ -11,9 +11,16 @@ const props = defineProps({
   searchQuery: { type: String, default: '' },
   searchResults: { type: Array, default: () => [] },
   searching: { type: Boolean, default: false },
+  loadingMore: { type: Boolean, default: false },
+  hasMore: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(['update:searchQuery', 'selectContact']);
+const emit = defineEmits([
+  'update:searchQuery',
+  'selectContact',
+  'dialContact',
+  'loadMore',
+]);
 
 const TEXT = Object.freeze({
   title: 'CONTATO ATUAL',
@@ -26,6 +33,7 @@ const TEXT = Object.freeze({
   searching: 'Buscando contatos...',
   emptyResults: 'Nenhum contato com telefone encontrado',
   call: 'Ligar',
+  loadMore: 'Carregar mais',
 });
 
 const contactName = computed(() => {
@@ -148,46 +156,65 @@ const selectContact = contact => emit('selectContact', contact);
         {{ TEXT.searching }}
       </div>
       <div
-        v-else-if="!searchResults.length"
+        v-else-if="!searchResults.length && !hasMore"
         class="mt-4 text-sm text-n-slate-10"
       >
         {{ TEXT.emptyResults }}
       </div>
       <div v-else class="mt-3 min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
-        <button
+        <div
           v-for="result in searchResults"
           :key="result.id"
-          type="button"
-          class="flex w-full items-center gap-3 rounded-lg border border-n-weak bg-n-alpha-1 p-3 text-left transition hover:bg-n-alpha-2"
-          @click="selectContact(result)"
+          class="flex w-full items-center gap-2 rounded-lg border border-n-weak bg-n-alpha-1 p-2 transition hover:bg-n-alpha-2"
         >
-          <Avatar
-            :name="resultName(result)"
-            :src="resultThumbnail(result)"
-            :size="32"
-            rounded-full
-            class="shrink-0"
-          />
-          <span class="min-w-0 flex-1">
-            <span class="block truncate text-sm font-medium text-n-slate-12">
-              {{ resultName(result) }}
-            </span>
-            <span class="block truncate text-xs text-n-slate-11">
-              {{ resultPhone(result) }}
-            </span>
-            <span
-              v-if="resultEmail(result)"
-              class="block truncate text-xs text-n-slate-10"
-            >
-              {{ resultEmail(result) }}
-            </span>
-          </span>
-          <span
-            class="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-n-teal-3 px-2 text-xs font-semibold text-n-teal-11"
+          <button
+            type="button"
+            class="flex min-w-0 flex-1 items-center gap-3 p-1 text-left"
+            @click="selectContact(result)"
           >
-            <span class="i-lucide-phone size-3.5" />
-            {{ TEXT.call }}
-          </span>
+            <Avatar
+              :name="resultName(result)"
+              :src="resultThumbnail(result)"
+              :size="32"
+              rounded-full
+              class="shrink-0"
+            />
+            <span class="min-w-0 flex-1">
+              <span class="block truncate text-sm font-medium text-n-slate-12">
+                {{ resultName(result) }}
+              </span>
+              <span class="block truncate text-xs text-n-slate-11">
+                {{ resultPhone(result) }}
+              </span>
+              <span
+                v-if="resultEmail(result)"
+                class="block truncate text-xs text-n-slate-10"
+              >
+                {{ resultEmail(result) }}
+              </span>
+            </span>
+          </button>
+          <button
+            type="button"
+            class="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-n-teal-3 text-n-teal-11 transition hover:bg-n-teal-4"
+            :title="`${TEXT.call}: ${resultName(result)}`"
+            @click="emit('dialContact', result)"
+          >
+            <span class="i-lucide-phone size-4" />
+          </button>
+        </div>
+        <button
+          v-if="hasMore"
+          type="button"
+          class="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg border border-n-brand px-3 text-sm font-semibold text-n-brand transition hover:bg-n-alpha-2 disabled:opacity-60"
+          :disabled="loadingMore"
+          @click="emit('loadMore')"
+        >
+          <span
+            v-if="loadingMore"
+            class="i-lucide-loader-2 size-4 animate-spin"
+          />
+          {{ TEXT.loadMore }}
         </button>
       </div>
     </div>

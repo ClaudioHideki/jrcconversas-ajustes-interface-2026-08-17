@@ -27,6 +27,11 @@ RSpec.describe 'Call History API', type: :request do
 
     expect(response).to have_http_status(:ok)
     expect(response.parsed_body).to include('extension' => '1110', 'count' => 1)
+    expect(response.parsed_body['summary']).to eq(
+      'total' => 1,
+      'answered' => 1,
+      'unanswered' => 0
+    )
     expect(Hodupbx::CallHistoryService).to have_received(:new).with(hash_including(extension: '1110'))
   end
 
